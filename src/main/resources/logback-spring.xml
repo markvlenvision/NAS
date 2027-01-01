@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+
+    <contextName>Music</contextName>
+
+    <!--各项目日志保存统一父目录->路径自己设置绝对路径和相对路径都可以-->
+    <springProperty scope="context" name="LOG_PATH" source="logging.file.path"/>
+    <property name="LOG_PATH" value="${LOG_PATH}"/>
+    <property name="PATTERN_FORMAT" value="%d{yyyy-MM-dd HH:mm:ss.SSS,Asia/Shanghai} [%thread] %-5level %40.40logger{40} %-4line - %msg%n"/>
+
+    <!--最大保存天数-->
+    <property name="KEEP_MAX_DAY" value="10"/>
+    <!--总最大保存文件大小-->
+    <property name="KEEP_TOTAL_MAX_SIZE" value="1GB"/>
+    <!--单文件最大保存文件大小-->
+    <property name="KEEP_FILE_MAX_SIZE" value="10MB"/>
+
+    <!--输出到控制台-->
+    <appender name="console" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${PATTERN_FORMAT}</pattern>
+        </encoder>
+    </appender>
+
+    <!-- 仅记录 INFO 级别 -->
+    <appender name="infoFile" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <filter class="ch.qos.logback.classic.filter.LevelFilter">
+            <level>INFO</level>
+            <onMatch>ACCEPT</onMatch>
+            <onMismatch>DENY</onMismatch>
+        </filter>
+        <file>${LOG_PATH}/info/info.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_PATH}/info/info-%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${KEEP_FILE_MAX_SIZE}</maxFileSize>
+            <maxHistory>${KEEP_MAX_DAY}</maxHistory>
+            <totalSizeCap>${KEEP_TOTAL_MAX_SIZE}</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${PATTERN_FORMAT}</pattern>
+        </encoder>
+    </appender>
+
+    <!-- 仅记录 INFO 和 WARN 级别 -->
+    <appender name="warnFile" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <filter class="ch.qos.logback.classic.filter.LevelFilter">
+            <level>ERROR</level>
+            <onMatch>DENY</onMatch>
+            <onMismatch>NEUTRAL</onMismatch>
+        </filter>
+        <file>${LOG_PATH}/warn/warn.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_PATH}/warn/warn-%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${KEEP_FILE_MAX_SIZE}</maxFileSize>
+            <maxHistory>${KEEP_MAX_DAY}</maxHistory>
+            <totalSizeCap>${KEEP_TOTAL_MAX_SIZE}</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${PATTERN_FORMAT}</pattern>
+        </encoder>
+    </appender>
+
+    <!-- 包含 INFO、WARN 和 ERROR 级别 -->
+    <appender name="errorFile" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>INFO</level>
+        </filter>
+        <file>${LOG_PATH}/error/error.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_PATH}/error/error-%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${KEEP_FILE_MAX_SIZE}</maxFileSize>
+            <maxHistory>${KEEP_MAX_DAY}</maxHistory>
+            <totalSizeCap>${KEEP_TOTAL_MAX_SIZE}</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${PATTERN_FORMAT}</pattern>
+        </encoder>
+    </appender>
+
+    <!--
+        关闭 P6Spy SQL 日志输出；需要排查 SQL 时可将 level 改为 INFO 或注释本行
+        level参数:TRACE < DEBUG < INFO < WARN < ERROR < OFF
+    -->
+    <logger name="p6spy" level="OFF" additivity="false"/>
+
+    <root level="info">
+        <appender-ref ref="console"/>
+        <appender-ref ref="infoFile"/>
+        <appender-ref ref="warnFile"/>
+        <appender-ref ref="errorFile"/>
+    </root>
+</configuration>

@@ -1,0 +1,126 @@
+name: NAS 构建与发布
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+run-name: NAS 构建与发布
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 检查是否修改了 pom.xml
+        id: check_pom
+        if: github.event_name == 'push'
+        run: |
+          BEFORE_SHA="${{ github.event.before }}"
+          HEAD_SHA="${{ github.sha }}"
+
+          if [[ -z "$BEFORE_SHA" || "$BEFORE_SHA" =~ ^0+$ ]]; then
+            CHANGED_FILES=$(git show --pretty="" --name-only "$HEAD_SHA")
+          else
+            CHANGED_FILES=$(git diff --name-only "$BEFORE_SHA" "$HEAD_SHA")
+          fi
+
+          if echo "$CHANGED_FILES" | grep -qx "pom.xml"; then
+            echo "pom_changed=true" >> "$GITHUB_OUTPUT"
+            STATUS_TEXT="✅ 已修改 \`pom.xml\`"
+            ACTION_TEXT="将打包并创建 Release"
+          else
+            echo "pom_changed=false" >> "$GITHUB_OUTPUT"
+            STATUS_TEXT="⏭️ 未修改 \`pom.xml\`"
+            ACTION_TEXT="跳过 Release 发布"
+          fi
+
+          {
+            echo "### 📦 POM 变更检查结果"
+            echo ""
+            echo "| 检查项 | 结果 |"
+            echo "| :--- | :--- |"
+            echo "| **检查状态** | ${STATUS_TEXT} |"
+            echo "| **发布策略** | ${ACTION_TEXT} |"
+            echo "| **基准提交 (\`before\`)** | \`${BEFORE_SHA:-N/A}\` |"
+            echo "| **当前提交 (\`sha\`)** | \`${HEAD_SHA}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Build with Maven
+        run: mvn -B package -DskipTests=true --file pom.xml
+
+      - name: 打包发布文件为 zip
+        if: github.event_name == 'push' && steps.check_pom.outputs.pom_changed == 'true'
+        run: |
+          RELEASE_NAME="NAS"
+          POM_VERSION="$(mvn -B -q -Dexpression=project.version -DforceStdout help:evaluate -f pom.xml)"
+          test -n "$POM_VERSION"
+          TS_SUFFIX="$(TZ='Asia/Shanghai' date +'_%H%M')"
+          RELEASE_VERSION="${POM_VERSION}${TS_SUFFIX}"
+          
+          JAR_PATH="target/${RELEASE_NAME}.jar"
+          ARCHIVE_NAME="${RELEASE_NAME}_${RELEASE_VERSION}.zip"
+          PKG_ROOT="pkg_work"
+          NAS_DIR="${PKG_ROOT}/${RELEASE_NAME}"
+
+          test -f "$JAR_PATH"
+
+          rm -rf "$PKG_ROOT"
+          mkdir -p "$NAS_DIR"
+
+          cp sys.prod.conf "$JAR_PATH" "${NAS_DIR}/"
+          cp start_jar.sh stop_jar.sh "${PKG_ROOT}/"
+          sed -i 's/\r$//' "${PKG_ROOT}"/*.sh
+          chmod +x "${PKG_ROOT}"/*.sh
+
+          (cd "$PKG_ROOT" && zip -r "../${ARCHIVE_NAME}" "$RELEASE_NAME" start_jar.sh stop_jar.sh)
+
+          {
+            echo "RELEASE_VERSION=${RELEASE_VERSION}"
+            echo "ARCHIVE_NAME=${ARCHIVE_NAME}"
+            echo "RELEASE_NAME=${RELEASE_NAME}"
+          } >> "$GITHUB_ENV"
+
+      - name: Release
+        if: github.event_name == 'push' && steps.check_pom.outputs.pom_changed == 'true'
+        uses: softprops/action-gh-release@v3
+        with:
+          token: "${{ secrets.GITHUB_TOKEN }}"
+          tag_name: "${{ env.RELEASE_VERSION }}"
+          name: "${{ env.RELEASE_NAME }}_${{ env.RELEASE_VERSION }}"
+          draft: false
+          prerelease: false
+          body: |
+            ${{ github.event.head_commit.message }}
+
+            ---
+            - **版本**：`${{ env.RELEASE_VERSION }}`
+            - **提交**：`${{ github.sha }}`
+          files: |
+            ${{ env.ARCHIVE_NAME }}
+
+      - name: 清理旧的 Releases、Tags 与 Workflow 记录
+        if: github.event_name == 'push' && steps.check_pom.outputs.pom_changed == 'true'
+        uses: ophub/delete-releases-workflows@main
+        with:
+          delete_releases: true
+          releases_keep_latest: 10
+          delete_tags: true
+          delete_workflows: true
+          workflows_keep_day: 10
+          gh_token: "${{ secrets.GITHUB_TOKEN }}"
